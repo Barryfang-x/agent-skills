@@ -802,6 +802,21 @@ test('rejects an invalid rank-1 floor', () => {
   assert.match(result.stderr, /--min-rank1 must be a number from 0 to 100/);
 });
 
+for (const [british, american] of [['optimise', 'optimize'], ['optimisation', 'optimization']]) {
+  test(`routes the British spelling "${british}" to the skill that says "${american}"`, () => {
+    const root = makeSandbox();
+    // The prompt and the description share only the British/American pair.
+    writeSkill(root, 'target-skill', `Handles each ${american} carefully. Use when you ${american} things.`);
+    writeSkill(root, 'paint-skill', 'Paints sheds. Use when choosing exterior paint colors.');
+    writeJson(path.join(root, 'evals', 'cases', 'target-skill.json'), completeCase('target-skill', `${british} the checkout`, 1));
+    writeJson(path.join(root, 'evals', 'cases', 'paint-skill.json'), completeCase('paint-skill', 'choose exterior paint colors', 1));
+
+    const result = run(root);
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  });
+}
+
 test('routes clipped prompt forms to their long-form skill (see #660)', () => {
   const root = makeSandbox();
   // Note: the skill name must not contain the clipped form itself — name
@@ -828,6 +843,30 @@ test('routes clipped prompt forms to their long-form skill (see #660)', () => {
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
+
+for (const [singular, plural] of [['PR', 'PRs'], ['UI', 'UIs'], ['DB', 'DBs']]) {
+  test(`routes plural acronym ${plural} to its singular skill (see #939)`, () => {
+    const root = makeSandbox();
+    try {
+      // The acronym is the only shared vocabulary; the unrelated skill sorts
+      // first so a zero-score tie cannot hide a missing alias.
+      writeSkill(root, 'alpha-skill', 'Paints sheds.');
+      writeSkill(root, 'zeta-skill', `Handles ${singular}.`);
+      const alpha = completeCase('alpha-skill', 'paint sheds');
+      alpha.trigger.negative = [1, 2].map(() => ({ prompt: singular }));
+      const zeta = completeCase('zeta-skill', plural);
+      zeta.trigger.negative = [1, 2].map(() => ({ prompt: 'paint sheds' }));
+      writeJson(path.join(root, 'evals', 'cases', 'alpha-skill.json'), alpha);
+      writeJson(path.join(root, 'evals', 'cases', 'zeta-skill.json'), zeta);
+
+      const result = run(root, ['--min-rank1', '100']);
+
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
 
 test('folds -ifications to their -ify verb, not to the unrelated "specific" (see #660)', () => {
   const root = makeSandbox();
